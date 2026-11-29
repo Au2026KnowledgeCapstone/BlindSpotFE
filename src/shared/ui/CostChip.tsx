@@ -1,7 +1,7 @@
 import React from "react";
 
 export interface CostChipProps {
-  durationSeconds: number;
+  durationSeconds: number | undefined;
   actionsCount: number;
   estimatedCostUsd: number | undefined;
   mode?: "Replay" | "Agentic";
@@ -19,7 +19,7 @@ export const CostChip: React.FC<CostChipProps> = ({
     <div
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-border bg-panel font-mono text-[11px] tabular-nums text-fg-tertiary ${className}`}
     >
-      <span>⏱ {durationSeconds.toFixed(1)}s</span>
+      <span>{durationSeconds === undefined ? "⏱ not started" : `⏱ ${durationSeconds.toFixed(1)}s`}</span>
       <span>·</span>
       <span>{actionsCount} actions</span>
       <span>·</span>
