@@ -21,6 +21,7 @@ export function useRunEvents(projectId: string, environmentId: string | undefine
     }
     const refresh = () => {
       void cache.invalidateQueries({ queryKey: ["workspace", projectId, "runs", environmentId, runId] });
+      void cache.invalidateQueries({ queryKey: ["workspace", projectId, "runs", environmentId, runId, "logs"] });
     };
     stream.addEventListener("execution", refresh);
     stream.addEventListener("usage", refresh);
