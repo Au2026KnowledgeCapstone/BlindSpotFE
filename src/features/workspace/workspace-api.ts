@@ -62,7 +62,7 @@ const resultAction = z.object({ index: z.number().int(), kind: z.string(), descr
 const result = z.object({ id: uuid, run_id: uuid, requirement_id: uuid, requirement_title: z.string(), verdict, classification, observed_behavior: z.string(), criterion_assessments: z.array(criterionAssessment), actions: z.array(resultAction), evidence: z.array(evidence), duration_ms: z.number().nullable().optional() });
 const requirementIds = z.array(uuid).min(1, "Select at least one requirement.").max(10, "Select at most ten requirements.");
 const runsPath = (projectId: string, environmentId: string, runId?: string) => `${workspacePath(projectId)}/environments/${uuid.parse(environmentId)}/runs${runId ? `/${uuid.parse(runId)}` : ""}`;
-export type LoginCredentials = { username: string; password: string; success_selector: string; username_selector?: string; password_selector?: string; submit_selector?: string };
+export type LoginCredentials = { username: string; password: string; username_selector?: string; password_selector?: string; submit_selector?: string };
 type EnvironmentInput = { application_id: string; name: string; kind: string; base_url: string; credential_reference?: string; credentials?: LoginCredentials };
 
 function workspacePath(projectId: string) { return `/projects/${uuid.parse(projectId)}`; }
