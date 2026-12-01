@@ -90,14 +90,14 @@ test("test runs displays outcome telemetry and the execution trail", async ({ pa
   await page.screenshot({ path: "/tmp/stitch-runs-desktop.png" });
 });
 
-test("v2 import modal uploads BRD and SRS and shows reviewable results", async ({ page }) => {
+test("v2 import modal uploads PRD and SRS and shows reviewable results", async ({ page }) => {
   let complete!: () => void;
   const pending = new Promise<void>((resolve) => { complete = resolve; });
   let upload: { contentType: string | undefined; csrf: string | undefined; body: string } | undefined;
   await page.route(`${backend}/projects/${projectId}/imports`, async (route) => {
     upload = { contentType: route.request().headers()["content-type"], csrf: route.request().headers()["x-csrf-protection"], body: route.request().postData() || "" };
     await pending;
-    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ import_id: "99999999-9999-4999-8999-999999999999", documents: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", role: "brd", filename: "BRD.md", sha256: "checksum" }, { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", role: "srs", filename: "SRS.md", sha256: "checksum" }], requirements: requirements.slice(7, 9), warnings: ["Confirm payment behavior before approval."] }) });
+    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ import_id: "99999999-9999-4999-8999-999999999999", documents: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", role: "brd", filename: "PRD.md", sha256: "checksum" }, { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", role: "srs", filename: "SRS.md", sha256: "checksum" }], requirements: requirements.slice(7, 9), warnings: ["Confirm payment behavior before approval."] }) });
   });
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("button", { name: "Import requirements", exact: true }).click();
@@ -105,7 +105,7 @@ test("v2 import modal uploads BRD and SRS and shows reviewable results", async (
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Extract requirements" })).toBeDisabled();
   await expect(dialog.getByRole("radio")).toHaveCount(0);
-  await dialog.getByLabel("Business Requirements Document (BRD)", { exact: true }).setInputFiles({ name: "BRD.md", mimeType: "text/markdown", buffer: Buffer.from("Customers can complete checkout.") });
+  await dialog.getByLabel("Product Requirements Document (PRD)", { exact: true }).setInputFiles({ name: "PRD.md", mimeType: "text/markdown", buffer: Buffer.from("Customers can complete checkout.") });
   await dialog.getByLabel("Software Requirements Specification (SRS)", { exact: true }).setInputFiles({ name: "SRS.md", mimeType: "text/markdown", buffer: Buffer.from("Show the order confirmation screen.") });
   await expect(dialog.getByRole("button", { name: "Extract requirements" })).toBeEnabled();
   await page.screenshot({ path: "/tmp/blindspot-v2-import-dialog.png" });
@@ -126,7 +126,7 @@ test("v2 import modal uploads BRD and SRS and shows reviewable results", async (
 });
 
 test("v2 requirement details preserve provenance and open a separate editor", async ({ page }) => {
-  await page.route(`${backend}/projects/${projectId}/requirements`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(pageOf(requirements.map((requirement, index) => index ? requirement : { ...requirement, source: { kind: "imported", document_name: "BRD.md", document_role: "brd", excerpt: "Messages refresh without reloading the page.", warnings: [] } }))) }));
+  await page.route(`${backend}/projects/${projectId}/requirements`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(pageOf(requirements.map((requirement, index) => index ? requirement : { ...requirement, source: { kind: "imported", document_name: "PRD.md", document_role: "brd", excerpt: "Messages refresh without reloading the page.", warnings: [] } }))) }));
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("button", { name: `View ${titles[0]}` }).click();
   const details = page.getByRole("dialog", { name: "Requirement details" });
@@ -148,7 +148,7 @@ test("v2 document validation reports errors and modal fits a narrow viewport", a
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("button", { name: "Import requirements", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Import requirements" });
-  await dialog.getByLabel("Business Requirements Document (BRD)", { exact: true }).setInputFiles({ name: "BRD.exe", mimeType: "application/octet-stream", buffer: Buffer.from("Invalid document") });
+  await dialog.getByLabel("Product Requirements Document (PRD)", { exact: true }).setInputFiles({ name: "PRD.exe", mimeType: "application/octet-stream", buffer: Buffer.from("Invalid document") });
   await dialog.getByLabel("Software Requirements Specification (SRS)", { exact: true }).setInputFiles({ name: "SRS.md", mimeType: "text/markdown", buffer: Buffer.from("Requirements") });
   await dialog.getByRole("button", { name: "Extract requirements" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Choose Word");

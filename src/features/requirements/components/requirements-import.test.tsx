@@ -27,7 +27,7 @@ function attach(label: string, name: string) {
   fireEvent.change(input);
 }
 function selectBothDocuments() {
-  attach("Business Requirements Document (BRD)", "BRD.md");
+  attach("Product Requirements Document (PRD)", "PRD.md");
   attach("Software Requirements Specification (SRS)", "SRS.md");
 }
 const submitButton = () => screen.getByRole("button", { name: /Extract requirements|Retry import/ });

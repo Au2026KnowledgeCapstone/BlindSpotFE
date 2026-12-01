@@ -3,8 +3,9 @@ import { documentFormData, documentValidation, type DocumentSet } from "./import
 const file = (name: string, body = "Requirements") => new File([body], name, { type: "text/plain" });
 const documents = (): DocumentSet => ({ brd: file("BRD.md"), srs: file("SRS.txt"), design_spec: null });
 describe("document set import", () => {
-  it("requires both source documents and permits an optional design specification", () => {
-    expect(documentValidation({ ...documents(), srs: null })).toMatch(/BRD and SRS/);
+  it("requires the PRD and permits optional SRS and design documents", () => {
+    expect(documentValidation({ ...documents(), srs: null })).toBeNull();
+    expect(documentValidation({ ...documents(), brd: null })).toMatch(/PRD is required/);
     expect(documentValidation({ ...documents(), design_spec: file("DESIGN_SPEC.docx") })).toBeNull();
   });
   it("blocks empty, unsupported, and oversized uploads before any request", () => {
