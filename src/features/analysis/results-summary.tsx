@@ -1,6 +1,7 @@
 import { CircleCheck, CircleX, Activity, LoaderCircle } from "lucide-react";
 import type { Result, Run } from "./types";
-import { summarizeResults, type ResultSummary } from "./result-summary";
+import { summarizeResults, runDurationSeconds, type ResultSummary } from "./result-summary";
+import { CostChip } from "@/shared/ui/CostChip";
 
 /** An unfinished run is the one state that should look alive. Rendering it as a
  *  still heading made a working run read as a finished, ambiguous one. */
@@ -18,6 +19,23 @@ function Progress({ run, summary }: { run: Run; summary: ResultSummary }) {
   return <p role="status" className="text-sm leading-relaxed text-fg-tertiary">{run.status === "queued" ? "Queued and waiting for an analysis worker." : checked}</p>;
 }
 
+/** What the verdict above cost to reach. The backend has always sent these
+ *  per-run figures; the frontend revamp stopped rendering them, which left AI
+ *  spend invisible everywhere in the product. */
+function RunCost({ run, active }: { run: Run; active: boolean }) {
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
+    <CostChip
+      durationSeconds={runDurationSeconds(run)}
+      actionsCount={run.actionCount}
+      estimatedCostUsd={run.estimatedCostUsd}
+      mode="Agentic"
+    />
+    <p className="text-xs leading-relaxed text-fg-tertiary">
+      {active ? "Estimated AI cost so far — it settles once the run finishes." : "Estimated AI model cost for this run."}
+    </p>
+  </div>;
+}
+
 export function ResultsSummary({ run, results }: { run: Run; results: Result[] }) {
   const summary = summarizeResults(run, results);
   const { tone, Icon, spin, show } = presentation(summary);
@@ -31,6 +49,7 @@ export function ResultsSummary({ run, results }: { run: Run; results: Result[] }
             <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{summary.outcome}</h2>
           </div>
           <Progress run={run} summary={summary} />
+          <RunCost run={run} active={summary.active} />
         </div>
       </div>
     </section>

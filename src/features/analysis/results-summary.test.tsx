@@ -48,3 +48,27 @@ describe("overall result while a run is still moving", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
+
+describe("what the run cost", () => {
+  it("shows the AI spend, duration and actions behind a finished verdict", () => {
+    render(<ResultsSummary
+      run={{ ...run("completed", 1), startedAt: "2026-11-20T11:26:40Z", completedAt: "2026-11-20T11:26:55Z", actionCount: 23, estimatedCostUsd: 0.12 }}
+      results={[result("pass")]}
+    />);
+    expect(screen.getByText("~$0.12")).toBeInTheDocument();
+    expect(screen.getByText("⏱ 15.0s")).toBeInTheDocument();
+    expect(screen.getByText("23 actions")).toBeInTheDocument();
+  });
+
+  it("marks cost pending rather than $0.00 before the backend has priced the run", () => {
+    render(<ResultsSummary run={run("running")} results={[]} />);
+    expect(screen.getByText("cost pending")).toBeInTheDocument();
+    expect(screen.queryByText("~$0.00")).not.toBeInTheDocument();
+  });
+
+  it("does not invent a duration for a run no worker has started", () => {
+    render(<ResultsSummary run={run("queued")} results={[]} />);
+    expect(screen.getByText("⏱ not started")).toBeInTheDocument();
+    expect(screen.queryByText("⏱ 0.0s")).not.toBeInTheDocument();
+  });
+});
