@@ -1,12 +1,12 @@
 export type DocumentRole = "brd" | "srs" | "design_spec";
 export type DocumentSet = Record<DocumentRole, File | null>;
 export const DOCUMENT_ROLES = [
-  { role: "brd", label: "Business Requirements Document (BRD)", required: true },
-  { role: "srs", label: "Software Requirements Specification (SRS)", required: true },
+  { role: "brd", label: "Product Requirements Document (PRD)", required: true },
+  { role: "srs", label: "Software Requirements Specification (SRS)", required: false },
   { role: "design_spec", label: "Design specification", required: false },
 ] as const;
 export function documentValidation(files: DocumentSet): string | null {
-  if (!files.brd || !files.srs) return "BRD and SRS are required. Design specifications are optional.";
+  if (!files.brd) return "A PRD is required. SRS and design specifications are optional.";
   const selected = Object.values(files).filter((file): file is File => !!file);
   if (selected.some((file) => !/\.(pdf|docx|md|markdown|txt)$/i.test(file.name))) return "Choose Word (.docx), PDF, Markdown, or plain-text documents.";
   if (selected.some((file) => !file.size)) return "Documents cannot be empty.";

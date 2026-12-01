@@ -11,7 +11,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { LoadingScreen } from "@/shared/ui/LoadingScreen";
 import { Button } from "@/components/ui/button";
 import { ResultsList } from "./results-list";
-import { ResultsSummary, ShareReport } from "@/features/analysis";
+import { ResultsSummary, RunLogPanel, ShareReport } from "@/features/analysis";
 
 type RunDetailResult = ReturnType<typeof useRunDetail>;
 
@@ -87,6 +87,7 @@ export function RunDetailContent({ projectId, runId, environmentId }: { projectI
         </div>
       )}
       {cancelError && <p role="alert" className="text-xs text-fail">{cancelError}</p>}
+      <RunLogPanel projectId={projectId} environmentId={environmentId} runId={runId} active={active} />
       <ResultsSection results={results} runStatus={run.data.status} />
     </div>
   );

@@ -65,6 +65,15 @@ export function useRunEvents(projectId: string, environmentId: string | undefine
     } catch {
       setState("unavailable");
     }
+    const refresh = () => {
+      void cache.invalidateQueries({ queryKey: ["workspace", projectId, "runs", environmentId, runId] });
+      void cache.invalidateQueries({ queryKey: ["workspace", projectId, "runs", environmentId, runId, "logs"] });
+    };
+    stream.addEventListener("execution", refresh);
+    stream.addEventListener("usage", refresh);
+    stream.addEventListener("finalization", refresh);
+    stream.onopen = () => setState("live");
+    stream.onerror = () => setState("reconnecting");
     return () => {
       disposed = true;
       stream?.close();
