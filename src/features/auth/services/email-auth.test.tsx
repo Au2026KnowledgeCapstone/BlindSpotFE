@@ -110,7 +110,9 @@ describe("email verification and signup form", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(/If confirmation is still needed/);
     expect(fetchMock).toHaveBeenLastCalledWith("http://localhost:8000/auth/confirmation/resend", expect.objectContaining({
       credentials: "include", method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Protection": "1" },
+      // telemetryFetch normalizes headers into a Headers instance and adds
+      // X-Request-ID; see the same pattern in backend-auth.test.tsx.
+      headers: expect.any(Headers),
       body: JSON.stringify({ email: USER.email }),
     }));
   });

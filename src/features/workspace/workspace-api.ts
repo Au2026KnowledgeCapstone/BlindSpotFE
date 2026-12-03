@@ -1,3 +1,4 @@
+import { telemetryFetch } from "@/shared/lib/telemetry-fetch";
 import { z } from "zod";
 import { backendAuth } from "@/features/auth";
 
@@ -152,10 +153,10 @@ async function request<T>(path: string, method: "GET" | "POST" | "PATCH", schema
       ...(method !== "GET" ? { headers: writeHeaders(body, idempotencyKey), body: body instanceof FormData ? body : JSON.stringify(body ?? {}) } : {}),
     };
     const url = `${base}${path}`;
-    let response = await fetch(url, options);
+    let response = await telemetryFetch(url, options);
     if (method === "GET" && response.status === 401 && await recoverForRead(controller.signal)) {
       controller.signal.throwIfAborted();
-      response = await fetch(url, options);
+      response = await telemetryFetch(url, options);
       if (response.status === 401) {
         throw new WorkspaceApiError(401, "workspace_unauthorized", "Your session was verified, but the workspace request was rejected. Retry.");
       }
