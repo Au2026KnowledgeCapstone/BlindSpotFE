@@ -47,3 +47,6 @@ next-env.d.ts
 # Browser test output
 /test-results/
 /playwright-report/
+
+# Local stack evidence and runtime files
+/.local/

@@ -23,11 +23,15 @@ export function telemetryFetch(url: string, init: RequestInit = {}): Promise<Res
   const headers = new Headers(init.headers);
   const requestId = requestIdentifier();
   headers.set("X-Request-ID", requestId);
+  // Mutate in place rather than spreading into a new object: callers that
+  // retry a request (e.g. the 401-recovery retry in workspace-api.ts) pass
+  // the same `init` reference twice and rely on it staying that way.
+  init.headers = headers;
   return Sentry.startSpan({ op: "api.request", name: `${init.method ?? "GET"} ${safePath(url)}` }, async (span) => {
     span.setAttribute("request_id", requestId);
     span.setAttribute("http.route", safePath(url));
     try {
-      const response = await fetch(url, { ...init, headers });
+      const response = await fetch(url, init);
       span.setAttribute("http.response.status_code", response.status);
       if (!response.ok) span.setStatus({ code: 2, message: "request_failed" });
       return response;

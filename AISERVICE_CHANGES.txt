@@ -1,0 +1,103 @@
+AI-SERVICE CHANGE SUMMARY
+Branch: testing
+
+Purpose
+Fix automated test-login verification for applications using an external
+Firebase authentication endpoint, and log the steps needed to diagnose failures.
+
+Root cause confirmed in local logs
+The login page opened, the username/password fields were filled, and the submit
+button was clicked. The verifier then blocked identitytoolkit.googleapis.com
+as cross_origin. The login-success check timed out and returned login_failed.
+
+Files changed in ../aiservice
+
+1. app/operations/verification.py
+   - Logs verification steps and their start, success, or failure.
+   - Adds authorize_request() to distinguish target requests from explicitly
+     approved cross-origin authentication requests.
+   - Allows only POST/OPTIONS fetch/XHR calls to configured exact auth endpoints.
+   - Keeps document navigation restricted to the target origin.
+   - Retains DNS, private-network, and metadata-endpoint checks.
+   - Rejects redirects from approved external authentication endpoints.
+   - Logs the final verification status and reason without raw exceptions.
+
+2. app/operations/verification_logging.py (new)
+   - Adds correlated request/environment/revision identifiers and elapsed times.
+   - Records blocked hosts, controlled reasons, and relevant HTTP statuses.
+   - Deduplicates and limits network events to 40 per verification.
+   - Excludes credentials, selectors, full URLs, query strings, and response bodies.
+
+3. app/core/config.py
+   - Adds VERIFICATION_AUTH_POST_URLS, empty by default (deny external auth).
+   - Validates exact endpoint URLs; rejects wildcards, URL credentials, queries,
+     fragments, root-only paths, and HTTP except for localhost.
+
+4. .env.example
+   - Documents the new variable and Firebase password-sign-in endpoint example.
+
+5. tests/test_browser_operation.py
+   - Checks real Chromium login step logs for successful and failed logins.
+   - Checks credentials are absent from logs.
+
+6. tests/test_verification_logging.py (new)
+   - Tests step outcomes, correlation fields, timing, final results, safe network
+     logging, duplicate suppression, and event limits.
+
+7. tests/test_verification_auth_policy.py (new)
+   - Tests exact endpoint approval and default denial.
+   - Tests rejection of other hosts, paths, methods, resource types, document
+     navigation, invalid configuration, and private DNS destinations.
+
+8. tests/test_verification_auth_browser.py (new)
+   - Uses synthetic local applications in real Chromium.
+   - Confirms external login fails without approval and succeeds with approval.
+   - Confirms approved authentication endpoints cannot redirect elsewhere.
+
+Supporting local configuration in BlindSpotFE
+- scripts/local-stack.py passes VERIFICATION_AUTH_POST_URLS to local AI-service.
+- .env.local-stack contains the following local-only configuration:
+  VERIFICATION_AUTH_POST_URLS=https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword
+- .env.local-stack is ignored by Git and also holds local secrets; do not publish it.
+
+Validation
+- 33 targeted verification/policy/logging tests passed, including real Chromium.
+- Full AI-service suite: 244 passed, 3 skipped, 1 failed.
+- Failed broader test:
+  tests/test_mvp_goal_executor.py::test_checkpoint_tolerates_motion_but_not_broken_or_shifted_pages
+  This is outside login verification and was not investigated as part of this change.
+- Local AI-service restarted on port 8002 and health check returned 200.
+- An actual target-login success after the policy fix has not yet been confirmed.
+
+Viewing local logs
+  tail -f /tmp/blindspot-ai-service.log
+
+Deployment
+Changes are local on the testing branch. No commit, push, or Cloud Run deployment
+has been performed. Hosted AI-service needs the code and the explicit allowlist
+setting deployed before the hosted verification behavior changes.
+
+Latest local verification follow-up
+- Added https://identitytoolkit.googleapis.com/v1/accounts:lookup to the local
+  VERIFICATION_AUTH_POST_URLS list and restarted AI-service.
+- Retest confirmed both Firebase sign-in and account lookup returned HTTP 200.
+- A later GET fetch to tbt-companion-backend.onrender.com is now blocked.
+  Its path is redacted; no additional target-backend permissions were added.
+- Verification still times out waiting for the signed-in page.
+
+Read-only TBT backend approval
+- app/core/config.py adds validated VERIFICATION_SERVICE_ORIGINS.
+- app/operations/verification.py permits only GET/HEAD/OPTIONS fetch/XHR to
+  explicitly configured service origins. Navigation, scripts, writes, unapproved
+  redirects, and private/metadata destinations remain restricted.
+- .env.example documents the new service-origin variable.
+- tests/test_verification_auth_policy.py covers read approval, write/navigation
+  rejection, exact host matching, default denial, and invalid configuration.
+- Local .env.local-stack now approves https://tbt-companion-backend.onrender.com;
+  scripts/local-stack.py passes that setting to AI-service.
+- 48 targeted checks passed.
+- Retest: Firebase sign-in and lookup returned 200. No request was blocked by
+  policy. The success check timed out at 10 seconds with the target backend GET
+  still pending; closing the browser then produced TargetClosedError for it.
+- Actual login verification is not yet successful; further response/timing
+  diagnosis is needed. Hosted services were not changed.

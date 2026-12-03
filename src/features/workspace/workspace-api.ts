@@ -19,6 +19,15 @@ const environment = z.object({ id: uuid, project_id: uuid, application_id: uuid.
 const workspace = z.object({ applications: page(application), environments: page(environment) });
 const applicationReply = application.extend({ project_id: uuid.optional() });
 const environmentReply = environment.extend({ project_id: uuid.optional(), application_id: uuid.optional() });
+const discoveryStatus = z.enum(["queued", "running", "finished", "failed", "cancelled", "interrupted", "stale"]);
+const discovery = z.object({
+  id: uuid, project_id: uuid, environment_id: uuid, revision: z.number().int(), status: discoveryStatus,
+  progress: z.object({ actions_completed: z.number().int().default(0), states_discovered: z.number().int().default(0), queue_remaining: z.number().int().default(0), current_step: z.string().nullable().optional(), steps: z.array(z.unknown()).default([]) }).default({ actions_completed: 0, states_discovered: 0, queue_remaining: 0, steps: [] }),
+  usage: z.object({ input_tokens: z.number().int().default(0), output_tokens: z.number().int().default(0), amount_usd: z.union([z.number(), z.string()]).default(0), model: z.string().nullable().optional() }).default({ input_tokens: 0, output_tokens: 0, amount_usd: 0 }),
+  application_map: z.record(z.string(), z.unknown()).nullable().optional(),
+  evidence: z.array(z.object({ id: z.uuid(), media_type: z.string(), sha256: z.string(), step_index: z.number().int().nullable(), url: z.string() })).default([]),
+  error: z.string().nullable().optional(), created_at: z.string(), completed_at: z.string().nullable().optional(),
+});
 const applicationPage = page(application);
 const environmentPage = page(environment);
 const workspaceReply = z.object({ applications: applicationPage.optional(), environments: environmentPage.optional() }); const nameSchema = z.string().trim().min(1).max(120); const urlSchema = z.url().max(2048); const environmentKind = z.enum(["development", "staging", "production"]); const credentialReference = z.string().max(200).optional();
@@ -55,13 +64,15 @@ const evidenceType = z.enum(["screenshot", "page_text", "log"]);
 const actionOutcome = z.enum(["completed", "stopped"]);
 const requirementSnapshot = z.object({ id: z.string(), title: z.string(), description: z.string().default(""), criteria: z.array(z.record(z.string(), z.string())).default([]) });
 const run = z.object({ id: uuid, run_number: z.number().int(), project_id: uuid, environment_id: uuid, status: runStatus, cancel_requested: z.boolean().default(false), engine: runEngine.nullable().optional(), requirement_snapshots: z.array(requirementSnapshot), requested_by: uuid, queued_at: z.string(), started_at: z.string().nullable().optional(), completed_at: z.string().nullable().optional(), action_count: z.number().int().default(0), estimated_cost_usd: z.number().nullable().optional(), error: z.string().nullable().optional() });
+const runTraceLog = z.object({ id: z.number().int(), sequence: z.number().int(), occurred_at: z.string(), step: z.string(), status: z.enum(["started", "succeeded", "failed", "info"]), message: z.string(), duration_ms: z.number().int().nullable().optional(), requirement_index: z.number().int().nullable().optional(), action_index: z.number().int().nullable().optional(), action_type: z.string().nullable().optional(), host: z.string().nullable().optional(), endpoint: z.string().nullable().optional(), http_status: z.number().int().nullable().optional(), error_type: z.string().nullable().optional() });
+const runTraceLogs = z.object({ items: z.array(runTraceLog) });
 const criterionAssessment = z.object({ criterion_id: z.string(), criterion_text: z.string(), verdict, rationale: z.string(), source: criterionSource, cited_evidence_ids: z.array(z.string()).default([]) });
 const evidence = z.object({ id: z.string(), type: evidenceType, media_type: z.string().nullable().optional(), observation_id: z.string().nullable().optional(), sha256: z.string().nullable().optional(), captured_at: z.string().nullable().optional() });
 const resultAction = z.object({ index: z.number().int(), kind: z.string(), description: z.string(), outcome: actionOutcome, evidence_id: z.string().nullable().optional() });
 const result = z.object({ id: uuid, run_id: uuid, requirement_id: uuid, requirement_title: z.string(), verdict, classification, observed_behavior: z.string(), criterion_assessments: z.array(criterionAssessment), actions: z.array(resultAction), evidence: z.array(evidence), duration_ms: z.number().nullable().optional() });
 const requirementIds = z.array(uuid).min(1, "Select at least one requirement.").max(10, "Select at most ten requirements.");
 const runsPath = (projectId: string, environmentId: string, runId?: string) => `${workspacePath(projectId)}/environments/${uuid.parse(environmentId)}/runs${runId ? `/${uuid.parse(runId)}` : ""}`;
-export type LoginCredentials = { username: string; password: string; success_selector: string; username_selector?: string; password_selector?: string; submit_selector?: string };
+export type LoginCredentials = { username: string; password: string; username_selector?: string; password_selector?: string; submit_selector?: string };
 type EnvironmentInput = { application_id: string; name: string; kind: string; base_url: string; credential_reference?: string; credentials?: LoginCredentials };
 
 function workspacePath(projectId: string) { return `/projects/${uuid.parse(projectId)}`; }
@@ -117,6 +128,17 @@ function writeHeaders(body: unknown, idempotencyKey?: string) {
   };
 }
 
+async function recoverForRead(signal: AbortSignal) {
+  signal.throwIfAborted();
+  try {
+    // A cancelled read stops waiting without cancelling recovery shared by other requests.
+    return await withAbort(backendAuth.getUser(), signal);
+  } catch {
+    signal.throwIfAborted();
+    throw new WorkspaceApiError(503, "session_unavailable", "Unable to verify your session. Retry.");
+  }
+}
+
 // eslint-disable-next-line complexity -- Keep fetch deadline, cancellation, response validation and cleanup atomic.
 async function request<T>(path: string, method: "GET" | "POST" | "PATCH", schema: z.ZodType<T>, body?: unknown, signal?: AbortSignal, timeoutMs = 15000, idempotencyKey?: string): Promise<T> {
   const base = baseUrl();
@@ -126,10 +148,19 @@ async function request<T>(path: string, method: "GET" | "POST" | "PATCH", schema
   else signal?.addEventListener("abort", abort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await telemetryFetch(`${base}${path}`, {
+    const options: RequestInit = {
       method, credentials: "include", cache: "no-store", signal: controller.signal,
       ...(method !== "GET" ? { headers: writeHeaders(body, idempotencyKey), body: body instanceof FormData ? body : JSON.stringify(body ?? {}) } : {}),
-    });
+    };
+    const url = `${base}${path}`;
+    let response = await telemetryFetch(url, options);
+    if (method === "GET" && response.status === 401 && await recoverForRead(controller.signal)) {
+      controller.signal.throwIfAborted();
+      response = await telemetryFetch(url, options);
+      if (response.status === 401) {
+        throw new WorkspaceApiError(401, "workspace_unauthorized", "Your session was verified, but the workspace request was rejected. Retry.");
+      }
+    }
     if (!response.ok) throw await responseError(response, controller.signal);
     const raw = await withAbort(response.json(), controller.signal);
     try { return schema.parse(raw); }
@@ -169,6 +200,13 @@ export const workspaceApi = {
   updateEnvironment: (projectId: string, environmentId: string, changes: { name?: string; kind?: string; base_url?: string; credentials?: LoginCredentials | null }) => request(`${workspacePath(projectId)}/environments/${uuid.parse(environmentId)}`, "PATCH", environmentReply, changes),
   updateEnvironmentCredentials: (projectId: string, environmentId: string, credentials: LoginCredentials) => request(`${workspacePath(projectId)}/environments/${uuid.parse(environmentId)}`, "PATCH", environmentReply, { credentials }),
   verifyEnvironment: (projectId: string, environmentId: string) => request(`${workspacePath(projectId)}/environments/${uuid.parse(environmentId)}/verify`, "POST", z.object({ status: z.string() }), {}, undefined, 120000),
+  startDiscovery: (projectId: string, environmentId: string) => request(`${workspacePath(projectId)}/environments/${uuid.parse(environmentId)}/discoveries`, "POST", discovery, {}),
+  getDiscovery: (projectId: string, environmentId: string, discoveryId: string, signal?: AbortSignal) => request(`${workspacePath(projectId)}/environments/${uuid.parse(environmentId)}/discoveries/${uuid.parse(discoveryId)}`, "GET", discovery, undefined, signal),
+  cancelDiscovery: (projectId: string, environmentId: string, discoveryId: string) => request(`${workspacePath(projectId)}/environments/${uuid.parse(environmentId)}/discoveries/${uuid.parse(discoveryId)}/cancel`, "POST", discovery, {}),
+  discoveryEvidenceUrl: (path: string) => {
+    if (!path.startsWith("/projects/")) throw new WorkspaceApiError(0, undefined, "Discovery evidence URL is invalid.");
+    return `${baseUrl()}${path}`;
+  },
   runEventsUrl: (projectId: string, environmentId: string, runId: string) => `${baseUrl()}${runsPath(projectId, environmentId, runId)}/events`,
   projects: () => collection("/projects", projectPage.shape.items.element),
   project: (projectId: string) => request(`/projects/${uuid.parse(projectId)}`, "GET", project),
@@ -193,9 +231,10 @@ export const workspaceApi = {
   createRun: (projectId: string, environmentId: string, requirementIdList: string[]) => request(runsPath(projectId, environmentId), "POST", run, { requirement_ids: requirementIds.parse(requirementIdList) }),
   listRuns: (projectId: string, environmentId: string) => collection(runsPath(projectId, environmentId), run),
   getRun: (projectId: string, environmentId: string, runId: string) => request(runsPath(projectId, environmentId, runId), "GET", run),
+  getRunLogs: (projectId: string, environmentId: string, runId: string) => request(runsPath(projectId, environmentId, runId) + "/logs", "GET", runTraceLogs),
   cancelRun: (projectId: string, environmentId: string, runId: string) => request(`${runsPath(projectId, environmentId, runId)}/cancel`, "POST", z.object({ status: z.enum(["cancelled", "cancellation_requested"]) })),
   listResults: (projectId: string, environmentId: string, runId: string) => collection(`${runsPath(projectId, environmentId, runId)}/results`, result),
   getResult: (projectId: string, environmentId: string, runId: string, resultId: string) => request(`${runsPath(projectId, environmentId, runId)}/results/${uuid.parse(resultId)}`, "GET", result),
   evidenceUrl: (evidenceId: string) => `${baseUrl()}/evidence/${encodeURIComponent(z.string().min(1).parse(evidenceId))}`,
 };
-export type WorkspaceApiTypes = { Dashboard: z.infer<typeof dashboard>; Environment: z.infer<typeof environment>; Application: z.infer<typeof application>; ImportResult: z.infer<typeof importResult>; Project: z.infer<typeof project>; Member: z.infer<typeof member>; Invitation: z.infer<typeof invitation>; Notice: z.infer<typeof notice>; Requirement: z.infer<typeof requirement>; Run: z.infer<typeof run>; Result: z.infer<typeof result>; CriterionAssessment: z.infer<typeof criterionAssessment>; Evidence: z.infer<typeof evidence>; ResultAction: z.infer<typeof resultAction> };
+export type WorkspaceApiTypes = { Dashboard: z.infer<typeof dashboard>; Environment: z.infer<typeof environment>; Discovery: z.infer<typeof discovery>; Application: z.infer<typeof application>; ImportResult: z.infer<typeof importResult>; Project: z.infer<typeof project>; Member: z.infer<typeof member>; Invitation: z.infer<typeof invitation>; Notice: z.infer<typeof notice>; Requirement: z.infer<typeof requirement>; Run: z.infer<typeof run>; RunTraceLog: z.infer<typeof runTraceLog>; Result: z.infer<typeof result>; CriterionAssessment: z.infer<typeof criterionAssessment>; Evidence: z.infer<typeof evidence>; ResultAction: z.infer<typeof resultAction> };
