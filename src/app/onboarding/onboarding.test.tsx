@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OnboardingPage from "./page";
 
 const mocks = vi.hoisted(() => ({ getUser: vi.fn(), createProject: vi.fn(), replace: vi.fn() }));
-vi.mock("@/features/auth/services/backend-auth", () => ({ backendAuth: { getUser: mocks.getUser } }));
+vi.mock("@/features/auth/services/backend-auth", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/features/auth/services/backend-auth")>(),
+  backendAuth: { getUser: mocks.getUser },
+}));
 vi.mock("@/features/workspace/workspace-api", () => ({ workspaceApi: { createProject: mocks.createProject } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mocks.replace }) }));
 
@@ -24,6 +27,17 @@ describe("project onboarding", () => {
     expect(screen.queryByRole("button", { name: /demo/i })).not.toBeInTheDocument();
   });
 
+  it("offers verification retry during an outage without showing signed-out or protected content", async () => {
+    mocks.getUser.mockRejectedValueOnce(new Error("network"));
+    render(<OnboardingPage />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify your session");
+    expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry session check" }));
+    expect(await screen.findByLabelText("Project name")).toBeInTheDocument();
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
   it("creates a project and navigates to it", async () => {
     const pending = deferred<ReturnType<typeof project>>();
     mocks.createProject.mockReturnValue(pending.promise);
@@ -33,7 +47,7 @@ describe("project onboarding", () => {
     expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
     expect(mocks.createProject).toHaveBeenCalledWith({ name: "My project" });
     await act(async () => pending.resolve(project("d7787aee-aef2-4d5d-b29c-96aafdf59e0d")));
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/projects/d7787aee-aef2-4d5d-b29c-96aafdf59e0d"));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/projects/d7787aee-aef2-4d5d-b29c-96aafdf59e0d/setup"));
   });
 
   it("shows an error and stays usable when creation fails", async () => {

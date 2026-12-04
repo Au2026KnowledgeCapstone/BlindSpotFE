@@ -6,10 +6,80 @@ const userId = "11111111-1111-4111-8111-111111111111";
 const invitationId = "22222222-2222-4222-8222-222222222222";
 const project = { id: projectId, name: "Project", description: "", owner_id: userId, role: "owner", organization_id: null, created_at: "2026-01-01T00:00:00Z" };
 const page = (items: unknown[]) => ({ items, next_cursor: null });
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+
+function mockSessionRequests() {
+  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.test");
+  vi.stubGlobal("navigator", { locks: { request: (_name: string, action: () => Promise<unknown>) => action() } });
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe("canonical workspace API adapter", () => {
+  it("shares recovery across concurrent expired reads and retries each request once", async () => {
+    const fetchMock = mockSessionRequests();
+    const user = { id: userId, email: "user@example.test" };
+    let refreshed = false;
+    fetchMock.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/auth/refresh") {
+        refreshed = true;
+        return json({ user, authenticated: true, confirmation_required: false });
+      }
+      if (path === "/auth/me") return refreshed ? json(user) : json({}, 401);
+      return refreshed ? json(page([project])) : json({}, 401);
+    });
+    await expect(Promise.all([workspaceApi.projects(), workspaceApi.projects()])).resolves.toEqual([[project], [project]]);
+    expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+      "/projects", "/projects", "/auth/me", "/auth/refresh", "/auth/me", "/projects", "/projects",
+    ]);
+    expect(fetchMock.mock.calls[5]?.[1]).toBe(fetchMock.mock.calls[0]?.[1]);
+    expect(fetchMock.mock.calls[6]?.[1]).toBe(fetchMock.mock.calls[1]?.[1]);
+  });
+
+  it.each([401, 503])("does not replay reads after an unsuccessful refresh (%s)", async (status) => {
+    const fetchMock = mockSessionRequests();
+    const error = status === 401 ? { error: { code: "session_invalid" } } : {};
+    fetchMock.mockResolvedValueOnce(json({}, 401)).mockResolvedValueOnce(json({}, 401)).mockResolvedValueOnce(json(error, status));
+    await expect(workspaceApi.projects()).rejects.toMatchObject({ status });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops after a second workspace 401 and never automatically replays writes", async () => {
+    const fetchMock = mockSessionRequests();
+    fetchMock.mockResolvedValueOnce(json({}, 401))
+      .mockResolvedValueOnce(json({ id: userId, email: null }))
+      .mockResolvedValueOnce(json({}, 401))
+      .mockResolvedValueOnce(json({}, 401));
+    await expect(workspaceApi.projects()).rejects.toMatchObject({ status: 401, code: "workspace_unauthorized" });
+    await expect(workspaceApi.createProject({ name: "Project" })).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock.mock.calls.map(([url, options]) => [new URL(String(url)).pathname, options?.method])).toEqual([
+      ["/projects", "GET"], ["/auth/me", "GET"], ["/projects", "GET"], ["/projects", "POST"],
+    ]);
+  });
+
+  it("does not replay a cancelled read after shared session recovery", async () => {
+    const fetchMock = mockSessionRequests();
+    let resolveIdentity!: (response: Response) => void;
+    let recoveryStarted!: () => void;
+    const started = new Promise<void>((resolve) => { recoveryStarted = resolve; });
+    fetchMock.mockResolvedValueOnce(json({}, 401)).mockImplementationOnce(() => {
+      recoveryStarted();
+      return new Promise((resolve) => { resolveIdentity = resolve; });
+    });
+    const controller = new AbortController();
+    const read = workspaceApi.projectWorkspace(projectId, controller.signal);
+    const result = expect(read).rejects.toMatchObject({ status: 0 });
+    await started;
+    controller.abort();
+    await result;
+    resolveIdentity(json({ id: userId, email: null }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
   it("uses no-prefix project collections with session cookies", async () => {
     vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.test");
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(page([project])), { status: 200 }));
@@ -23,7 +93,7 @@ describe("canonical workspace API adapter", () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(project), { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
     await expect(workspaceApi.createProject({ name: "Project" })).resolves.toEqual(project);
-    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/projects", expect.objectContaining({ method: "POST", credentials: "include", headers: { "Content-Type": "application/json", "X-CSRF-Protection": "1" }, body: JSON.stringify({ name: "Project" }) }));
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/projects", expect.objectContaining({ method: "POST", credentials: "include", headers: expect.any(Headers), body: JSON.stringify({ name: "Project" }) }));
   });
 
   it("loads authenticated pending invites and accepts via canonical endpoint", async () => {
@@ -117,7 +187,7 @@ describe("canonical workspace API adapter", () => {
     await workspaceApi.createApplication(projectId, "App");
     await expect(workspaceApi.createEnvironment(projectId, { application_id: invitationId, name: "Staging", kind: "staging", base_url: "https://app.example.test" })).resolves.toMatchObject({ application_id: invitationId, project_id: projectId });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`https://api.example.test/projects/${projectId}/workspace`, `https://api.example.test/projects/${projectId}/applications`, `https://api.example.test/projects/${projectId}/environments`]);
-    expect(fetchMock.mock.calls.slice(1).every(([, init]) => (init as RequestInit).headers && (init as RequestInit).headers && ((init as RequestInit).headers as Record<string, string>)["X-CSRF-Protection"] === "1")).toBe(true);
+    expect(fetchMock.mock.calls.slice(1).every(([, init]) => (init as RequestInit).headers && (init as RequestInit).headers && new Headers((init as RequestInit).headers).get("X-CSRF-Protection") === "1")).toBe(true);
   });
 });
 
@@ -205,4 +275,65 @@ describe("runnable requirements and environment login", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).credentials).toEqual(credentials);
     expect(fetchMock.mock.calls[2]?.[0]).toBe(`https://api.example.test/projects/${projectId}/environments/${environmentId}/verify`);
   });
+});
+
+describe("document import API", () => {
+  it("uploads a CSRF-protected multipart document set and validates the import result", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.test");
+    const result = { import_id: "33333333-3333-4333-8333-333333333333", documents: [], requirements: [], warnings: ["No expectations found"] };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(result), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const form = new FormData();
+    form.append("brd", new File(["Business requirements"], "BRD.md"));
+    form.append("srs", new File(["Software requirements"], "SRS.md"));
+    await expect(workspaceApi.importRequirements(projectId, form)).resolves.toEqual(result);
+    expect(fetchMock).toHaveBeenCalledWith(`https://api.example.test/projects/${projectId}/imports`, expect.objectContaining({ method: "POST", credentials: "include", headers: expect.any(Headers), body: form }));
+    const headers = new Headers(fetchMock.mock.calls[0]![1].headers);
+    expect(headers.get("X-CSRF-Protection")).toBe("1");
+    // The browser must supply the multipart boundary, and no idempotency key was passed.
+    expect(headers.has("Content-Type")).toBe(false);
+    expect(headers.has("Idempotency-Key")).toBe(false);
+  });
+
+  it("forwards a caller's idempotency key so a retried upload replays instead of importing twice", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.test");
+    const result = { import_id: "33333333-3333-4333-8333-333333333333", documents: [], requirements: [], warnings: [] };
+    // A fresh Response per call: a body may only be read once.
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify(result), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await workspaceApi.importRequirements(projectId, new FormData(), "key-abc");
+    await workspaceApi.importRequirements(projectId, new FormData(), "key-abc");
+    expect(fetchMock.mock.calls.map(([, init]) => {
+      const headers = new Headers(init.headers);
+      return { csrf: headers.get("X-CSRF-Protection"), key: headers.get("Idempotency-Key") };
+    })).toEqual([
+      { csrf: "1", key: "key-abc" },
+      { csrf: "1", key: "key-abc" },
+    ]);
+  });
+
+  it("rejects an unusable idempotency key before spending an upload on it", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.test");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    expect(() => workspaceApi.importRequirements(projectId, new FormData(), "   ")).toThrow();
+    expect(() => workspaceApi.importRequirements(projectId, new FormData(), "k".repeat(129))).toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+it("allows document extraction beyond the ordinary API deadline and aborts at two minutes", async () => {
+  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.test");
+  vi.useFakeTimers();
+  let signal: AbortSignal | undefined;
+  vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => {
+    signal = init.signal as AbortSignal;
+    return new Promise<Response>((_resolve, reject) => signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true }));
+  }));
+  const rejected = expect(workspaceApi.importRequirements(projectId, new FormData())).rejects.toMatchObject({ status: 0 });
+  await vi.advanceTimersByTimeAsync(16000);
+  expect(signal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(104000);
+  await rejected;
+  expect(signal?.aborted).toBe(true);
 });
