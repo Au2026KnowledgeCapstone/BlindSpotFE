@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import {
   Cell,
   Pie,
@@ -28,28 +27,25 @@ export function TestResultsChart({
   projectId: string;
   runs: Run[];
 }) {
-  const results = useQuery({
-    queryKey: [
-      "workspace",
-      projectId,
-      "test-results",
-      runs.map((run) => run.id),
-    ],
-    enabled: runs.length > 0,
-    retry: false,
-    queryFn: async () => {
-      const groups = await Promise.all(
-        runs.map((run) =>
-          workspaceApi.listResults(
-            projectId,
-            run.environmentId,
-            run.id,
-          ),
-        ),
-      );
+  const runQueries = useQueries({
+    queries: runs.map((run) => ({
+      queryKey: [
+        "workspace",
+        projectId,
+        "test-results",
+        run.id,
+      ],
+      queryFn: async () => {
+        const results = await workspaceApi.listResults(
+          projectId,
+          run.environmentId,
+          run.id,
+        );
 
-      return groups.flat().map(mapResult);
-    },
+        return results.map(mapResult);
+      },
+      retry: false,
+    })),
   });
 
   if (runs.length === 0) {
@@ -63,7 +59,20 @@ export function TestResultsChart({
     );
   }
 
-  if (results.isPending) {
+  const isPending = runQueries.some(
+    (query) => query.isPending,
+  );
+
+  const hasErrors = runQueries.some(
+    (query) => query.isError,
+  );
+
+  // Collect results from successful queries only.
+  const allResults = runQueries.flatMap(
+    (query) => query.data ?? [],
+  );
+
+  if (isPending && allResults.length === 0) {
     return (
       <section className="mt-6 rounded-xl border border-border bg-panel p-5">
         <h2 className="text-sm font-semibold">Test results</h2>
@@ -74,7 +83,7 @@ export function TestResultsChart({
     );
   }
 
-  if (results.isError) {
+  if (allResults.length === 0 && hasErrors && !isPending) {
     return (
       <section className="mt-6 rounded-xl border border-border bg-panel p-5">
         <h2 className="text-sm font-semibold">Test results</h2>
@@ -88,22 +97,31 @@ export function TestResultsChart({
   const data = [
     {
       name: "Passed",
-      value: results.data.filter((r) => r.verdict === "pass").length,
+      value: allResults.filter(
+        (result) => result.verdict === "pass",
+      ).length,
       color: COLORS.pass,
     },
     {
       name: "Failed",
-      value: results.data.filter((r) => r.verdict === "fail").length,
+      value: allResults.filter(
+        (result) => result.verdict === "fail",
+      ).length,
       color: COLORS.fail,
     },
     {
       name: "Inconclusive",
-      value: results.data.filter((r) => r.verdict === "inconclusive").length,
+      value: allResults.filter(
+        (result) => result.verdict === "inconclusive",
+      ).length,
       color: COLORS.inconclusive,
     },
   ];
 
-  const total = data.reduce((sum, item) => sum + item.value, 0);
+  const total = data.reduce(
+    (sum, item) => sum + item.value,
+    0,
+  );
 
   return (
     <section className="mt-6 rounded-xl border border-border bg-panel p-5">
@@ -114,8 +132,15 @@ export function TestResultsChart({
             Breakdown across all project runs
           </p>
         </div>
+
         <span className="font-mono text-2xl">{total}</span>
       </div>
+
+      {hasErrors && (
+        <p className="mt-3 text-xs text-fg-tertiary">
+          Some runs could not be loaded. Showing available results.
+        </p>
+      )}
 
       {total === 0 ? (
         <p className="py-12 text-center text-sm text-fg-secondary">
@@ -127,7 +152,9 @@ export function TestResultsChart({
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={data.filter((item) => item.value > 0)}
+                  data={data.filter(
+                    (item) => item.value > 0,
+                  )}
                   dataKey="value"
                   nameKey="name"
                   cx="50%"
@@ -140,9 +167,13 @@ export function TestResultsChart({
                   {data
                     .filter((item) => item.value > 0)
                     .map((item) => (
-                      <Cell key={item.name} fill={item.color} />
+                      <Cell
+                        key={item.name}
+                        fill={item.color}
+                      />
                     ))}
                 </Pie>
+
                 <Tooltip />
                 <Legend verticalAlign="bottom" />
               </PieChart>
@@ -155,13 +186,24 @@ export function TestResultsChart({
                 <div className="flex items-center gap-2 text-xs text-fg-secondary">
                   <span
                     className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: item.color }}
+                    style={{
+                      backgroundColor: item.color,
+                    }}
                   />
                   {item.name}
                 </div>
-                <p className="mt-1 font-mono text-xl">{item.value}</p>
+
+                <p className="mt-1 font-mono text-xl">
+                  {item.value}
+                </p>
+
                 <p className="text-xs text-fg-tertiary">
-                  {((item.value / total) * 100).toFixed(1)}%
+                  {total > 0
+                    ? `${(
+                        (item.value / total) *
+                        100
+                      ).toFixed(1)}%`
+                    : "0.0%"}
                 </p>
               </div>
             ))}
