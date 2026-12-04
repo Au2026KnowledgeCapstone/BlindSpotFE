@@ -10,6 +10,7 @@ import { PageHeader } from "@/shared/ui/PageHeader";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { LoadingScreen } from "@/shared/ui/LoadingScreen";
 import { Button } from "@/components/ui/button";
+import { LiveBrowserView } from "@/features/runs/live-browser-view";
 import { ResultsList } from "./results-list";
 import { ResultsSummary, RunLogPanel, ShareReport } from "@/features/analysis";
 
@@ -88,6 +89,7 @@ export function RunDetailContent({ projectId, runId, environmentId }: { projectI
       )}
       {cancelError && <p role="alert" className="text-xs text-fail">{cancelError}</p>}
       <RunLogPanel projectId={projectId} environmentId={environmentId} runId={runId} active={active} />
+      {run.data.status === "running" && <LiveBrowserView projectId={projectId} environmentId={environmentId} runId={runId} />}
       <ResultsSection results={results} runStatus={run.data.status} />
     </div>
   );
