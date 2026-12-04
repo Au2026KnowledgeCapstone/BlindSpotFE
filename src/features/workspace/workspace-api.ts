@@ -207,6 +207,7 @@ export const workspaceApi = {
     return `${baseUrl()}${path}`;
   },
   runEventsUrl: (projectId: string, environmentId: string, runId: string) => `${baseUrl()}${runsPath(projectId, environmentId, runId)}/events`,
+  runLiveViewUrl: (projectId: string, environmentId: string, runId: string) => `${baseUrl()}${runsPath(projectId, environmentId, runId)}/live`,
   projects: () => collection("/projects", projectPage.shape.items.element),
   project: (projectId: string) => request(`/projects/${uuid.parse(projectId)}`, "GET", project),
   myInvitations: () => collection("/invitations?limit=50", invitationPage.shape.items.element),
