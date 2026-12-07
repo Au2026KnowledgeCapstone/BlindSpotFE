@@ -78,7 +78,9 @@ export function EnvironmentDiscovery({ environment, canManage, projectId }: { en
       {canManage && <Button variant={active ? "outline" : "default"} disabled={busy || active} onClick={() => void start()}>{active || busy ? <LoaderCircle className="size-4 animate-spin" /> : <Compass className="size-4" />}{active ? "Exploring…" : busy ? "Starting…" : discovery ? "Explore again" : "Explore application"}</Button>}
     </div>
 
-    {!discovery && <p className="mt-5 rounded-xl border border-subtle bg-canvas px-4 py-3 text-xs text-fg-tertiary">The map is tied to this environment’s current configuration. Changing its URL or login settings requires a new discovery.</p>}
+    {/* Outside the discovery block: a failed first start has no discovery to render under. */}
+    {error && <div role="alert" className="mt-5 flex items-center justify-between gap-3 rounded-xl border border-fail-border bg-fail-tint px-4 py-3 text-xs text-fail"><span>{error}</span>{active && <Button size="xs" variant="outline" onClick={() => setError("")}><RotateCw className="size-3" />Dismiss</Button>}</div>}
+    {!discovery &&<p className="mt-5 rounded-xl border border-subtle bg-canvas px-4 py-3 text-xs text-fg-tertiary">The map is tied to this environment’s current configuration. Changing its URL or login settings requires a new discovery.</p>}
     {discovery && <div className="mt-5 space-y-4 border-t border-subtle pt-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         <span className="inline-flex items-center gap-1.5 font-medium text-fg"><span className={`size-2 rounded-full ${active ? "animate-pulse bg-warn" : discovery.status === "finished" ? "bg-pass" : discovery.status === "failed" ? "bg-fail" : "bg-fg-tertiary"}`} />{LABELS[discovery.status]}</span>
@@ -87,7 +89,6 @@ export function EnvironmentDiscovery({ environment, canManage, projectId }: { en
         {active && canManage && <Button size="xs" variant="ghost" disabled={busy} onClick={() => void cancel()}><Square className="size-3" />Cancel</Button>}
       </div>
       {discovery.progress.current_step && <p role="status" className="text-sm text-fg-secondary">{discovery.progress.current_step}</p>}
-      {error && <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-fail-border bg-fail-tint px-4 py-3 text-xs text-fail"><span>{error}</span>{active && <Button size="xs" variant="outline" onClick={() => setError("")}><RotateCw className="size-3" />Dismiss</Button>}</div>}
       {discovery.status === "failed" && discovery.error && <p role="alert" className="flex items-start gap-2 text-xs text-fail"><CircleAlert className="mt-0.5 size-3.5 shrink-0" />{discovery.error}</p>}
       {discovery.status === "finished" && <div className="space-y-3">
         <p role="status" className="flex items-center gap-2 text-sm font-medium text-pass"><Check className="size-4" />Map saved for environment revision {discovery.revision}</p>

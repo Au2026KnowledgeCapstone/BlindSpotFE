@@ -38,14 +38,16 @@ these trusted backend paths. Production uses your exact HTTPS backend origin
 with the same path patterns. No arbitrary redirect or `next` URL is accepted.
 No templates, dashboard settings or real emails were changed by this code.
 
+Paths are relative to the directory holding all three repositories.
+
 ```bash
 # Backend terminal
-cd /Users/vanshika/Desktop/capstone/BlindSpotBE
+cd BlindSpotBE
 make initialize
 make run
 
 # Frontend terminal
-cd /Users/vanshika/Desktop/capstone/BlindSpotFE
+cd BlindSpotFE
 npm ci
 npm run dev -- --hostname localhost --port 3000
 ```
