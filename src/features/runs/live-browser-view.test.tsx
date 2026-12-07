@@ -18,7 +18,12 @@ const context = {
   arc: vi.fn<(x: number, y: number, radius: number, start: number, end: number) => void>(),
   roundRect: vi.fn<(left: number, top: number, width: number, height: number, radius: number) => void>(),
   measureText: vi.fn(() => ({ width: 90 })),
-  lineWidth: 0, strokeStyle: "", fillStyle: "", font: "", textBaseline: "",
+  // The pointer is a transformed path, not a circle.
+  save: vi.fn(), restore: vi.fn(), translate: vi.fn(), closePath: vi.fn(),
+  scale: vi.fn<(x: number, y: number) => void>(),
+  moveTo: vi.fn<(x: number, y: number) => void>(),
+  lineTo: vi.fn<(x: number, y: number) => void>(),
+  lineWidth: 0, lineJoin: "", strokeStyle: "", fillStyle: "", font: "", textBaseline: "",
 };
 
 beforeEach(() => {
@@ -41,6 +46,26 @@ it("draws the measured cursor at the normalized point on the frame it arrived wi
   // Fractions times the canvas's own size: the engine measured, FE only scales.
   expect(arcs().every(([x, y]) => x === 0.42 * 800 && y === 0.31 * 600)).toBe(true);
   expect(context.arc).toHaveBeenCalled();
+  // The arrow's tip is translated to that same measured point.
+  expect(context.translate).toHaveBeenCalledWith(0.42 * 800, 0.31 * 600);
+  expect(context.lineTo).toHaveBeenCalled();
+});
+
+it("draws an arrow pointer rather than a bare dot", async () => {
+  await pushFrame({ cursor: { x: 0.5, y: 0.5, phase: "aiming", action: "click" } });
+  // Six lineTo calls close the seven-point arrow; a circle would need none.
+  expect(context.lineTo.mock.calls.length).toBe(6);
+  expect(context.moveTo).toHaveBeenCalledWith(0, 0);
+  // Scaled with the frame so it stays findable when the canvas is displayed small.
+  const [scaleX] = context.scale.mock.calls[0] ?? [0];
+  expect(scaleX).toBeGreaterThan(1);
+});
+
+it("keeps resting the pointer at its last measured place instead of hiding it", async () => {
+  await pushFrame({ cursor: { x: 0.25, y: 0.75, phase: "idle", action: "click" } });
+  // A pointer that vanishes between steps reads as a broken view.
+  expect(context.translate).toHaveBeenCalledWith(0.25 * 800, 0.75 * 600);
+  expect(context.lineTo).toHaveBeenCalled();
 });
 
 it("draws nothing but the frame when no cursor was measured", async () => {

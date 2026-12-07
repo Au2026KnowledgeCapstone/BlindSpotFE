@@ -64,11 +64,16 @@
 
   /* Live-view cursor overlay, drawn into a canvas over arbitrary page pixels.
      These hold their own contrast rather than matching an app surface, so the
-     ring stays white and the halo dark whatever the page underneath is. */
-  --bs-cursor-dot: #2563eb;
+     pointer reads whatever the page underneath is.
+     Pointer is drawn as a real arrow with a red body (--bs-fail, #b91c1c, held
+     literally because the canvas reads these through getPropertyValue) and a
+     white outline. The outline inverted when the body went from white to red:
+     a dark outline around a dark red body disappears on a dark page, where
+     white still separates it. The dark halo behind both does the rest. */
+  --bs-cursor-dot: #b91c1c;
   --bs-cursor-ring: #ffffff;
-  --bs-cursor-halo: #1018288c;
-  --bs-cursor-ripple: #2563ebb3;
+  --bs-cursor-halo: #10182866;
+  --bs-cursor-ripple: #b91c1cb3;
   --bs-cursor-plate: #101828e0;
   --bs-cursor-plate-text: #ffffff;
 

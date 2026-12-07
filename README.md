@@ -23,24 +23,52 @@ existing local environment file without overwriting its other settings:
 - `NEXT_PUBLIC_SUPABASE_URL`: existing Supabase project's URL.
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: that project's publishable key.
 
+For a fully local stack (Supabase running on your own machine, nothing touching
+shared data), these become the CLI's fixed local values — see
+[fully local development](../BlindSpotBE/README.md#fully-local-development) for
+the full setup:
+
+```
+NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+```
+
+Log in with `stevierajesh@gmail.com` / `localdev123`. These are local-only
+development values, not secrets.
+
 The Supabase variables remain necessary for existing SDK-backed features. Signup,
 password recovery and project tenancy use the FastAPI backend. Use the same
 Supabase project in both repositories. Keep real environment values out of
 version control; `.env.example` contains placeholders. Restart Next.js after
 changing public environment variables.
 
-Start the configured backend in a separate terminal:
+A run needs **four** processes, not two. Starting only the frontend and the
+backend API gets you a working login and project list, but every analysis stays
+`queued` forever with no error shown, because nothing dispatches it.
+
+From the directory holding all three repositories, each in its own terminal:
 
 ```bash
-cd /Users/vanshika/Desktop/capstone/BlindSpotBE
-make run
+# 1. backend API
+cd BlindSpotBE && make run                               # 127.0.0.1:8000
+
+# 2. backend dispatcher — a SEPARATE process; without it runs never start
+cd BlindSpotBE && .venv/bin/python -m app.services.dispatch
+
+# 3. aiservice: browser + model execution, and the live browser view
+cd aiservice && make run                                 # 127.0.0.1:8001
+
+# 4. frontend
+cd BlindSpotFE && npm run dev -- --hostname localhost --port 3000
 ```
 
-Start the frontend from BlindSpotFE:
-
-```bash
-npm run dev -- --hostname localhost --port 3000
-```
+Only the first and fourth are needed to review pages that do not execute
+anything. See [the backend README](../BlindSpotBE/README.md) and
+[the aiservice README](../aiservice/README.md) for each service's own
+configuration, and the two local-setup traps documented there: `DATABASE_URL`
+must reach Supabase over IPv4, and `AI_CALLBACK_BASE_URL` must end in
+`/internal/v1`.
 
 Open http://localhost:3000/login. Use **localhost for both applications**:
 frontend `http://localhost:3000`, backend `http://localhost:8000`. Do not mix
