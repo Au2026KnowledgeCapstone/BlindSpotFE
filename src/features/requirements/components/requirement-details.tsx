@@ -7,8 +7,20 @@ import { categoryLabel, priorityLabel } from "@/shared/lib/labels";
 import type { Requirement } from "../types";
 import { ApprovalBadge, VerdictBadge } from "./requirement-badges";
 
+function JiraSourceDocumentation({ requirement }: { requirement: Requirement }) {
+  const source = requirement.source;
+  const validSite = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.atlassian\.net$/.test(source.jiraSite ?? "");
+  const validKey = /^[A-Z][A-Z0-9_]{0,49}-[0-9]{1,15}$/.test(source.jiraIssueKey ?? "");
+  return <section className="rounded-xl border border-border bg-canvas p-4">
+    <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold"><FileText className="size-4 text-fg-tertiary" />Jira source</h4>
+    <p className="text-sm text-fg-secondary">{validSite && validKey ? <a className="font-medium underline underline-offset-4" href={`${source.jiraSite}/browse/${source.jiraIssueKey}`} target="_blank" rel="noopener noreferrer">{source.jiraIssueKey}</a> : source.jiraIssueKey ?? "Jira issue"}{source.jiraIssueType && ` · ${source.jiraIssueType}`}{source.jiraParentKey && ` · Parent ${source.jiraParentKey}`}</p>
+    <p className="mt-2 text-xs text-fg-tertiary">Imported snapshot. Review against Jira before approving; changes are not synced automatically.</p>
+    {source.excerpt && <blockquote className="mt-3 max-h-52 overflow-y-auto whitespace-pre-wrap border-l-2 border-border-strong pl-3 text-sm leading-relaxed text-fg-secondary">{source.excerpt}</blockquote>}
+  </section>;
+}
 function SourceDocumentation({ requirement }: { requirement: Requirement }) {
   const source = requirement.source;
+  if (source.kind === "jira") return <JiraSourceDocumentation requirement={requirement} />;
   return <section className="rounded-xl border border-border bg-canvas p-4"><h4 className="mb-2 flex items-center gap-2 text-sm font-semibold"><FileText className="size-4 text-fg-tertiary" />Source documentation</h4>{source.excerpt ? <><p className="text-xs text-fg-tertiary">{source.documentRole?.toUpperCase()} · {source.documentName}</p><blockquote className="mt-3 max-h-52 overflow-y-auto whitespace-pre-wrap border-l-2 border-border-strong pl-3 text-sm leading-relaxed text-fg-secondary">{source.excerpt}</blockquote></> : <p className="text-sm text-fg-tertiary">{source.kind === "manual" ? "Manually documented" : source.documentName || "Source excerpt unavailable"}</p>}</section>;
 }
 function AcceptanceCriteria({ requirement }: { requirement: Requirement }) {

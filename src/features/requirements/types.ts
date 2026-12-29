@@ -15,7 +15,11 @@ export interface AcceptanceCriterion {
  * check it against the original document.
  */
 export interface RequirementSource {
-  kind: "manual" | "imported";
+  kind: "manual" | "imported" | "jira";
+  jiraSite?: string | undefined;
+  jiraIssueKey?: string | undefined;
+  jiraIssueType?: "Epic" | "Story" | undefined;
+  jiraParentKey?: string | undefined;
   documentName?: string | undefined;
   documentRole?: "brd" | "srs" | "design_spec" | undefined;
   excerpt?: string | undefined;
