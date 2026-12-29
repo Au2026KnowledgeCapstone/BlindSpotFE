@@ -12,6 +12,10 @@ function mapCriterion(data: WorkspaceApiTypes["Requirement"]["acceptance_criteri
 function mapSource(data: WorkspaceApiTypes["Requirement"]["source"]): RequirementSource {
   return {
     kind: data.kind,
+    ...(data.jira_site != null && { jiraSite: data.jira_site }),
+    ...(data.jira_issue_key != null && { jiraIssueKey: data.jira_issue_key }),
+    ...(data.jira_issue_type != null && { jiraIssueType: data.jira_issue_type }),
+    ...(data.jira_parent_key != null && { jiraParentKey: data.jira_parent_key }),
     ...(data.document_name != null && { documentName: data.document_name }),
     ...(data.document_role != null && { documentRole: data.document_role }),
     ...(data.excerpt != null && { excerpt: data.excerpt }),
